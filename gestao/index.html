@@ -1782,11 +1782,34 @@ function contaDoBanco(banco) {
   const b = normNome(banco);
   return (b && contasAtivas().find((c) => normNome(c.nome).includes(b.split(" ")[0])))?.id || (fConta !== "todas" ? fConta : contasAtivas()[0]?.id || db.contas[0]?.id);
 }
-// Já lançado? Mesma conta, mesmo tipo e valor, na mesma data (ou paga nesse dia)
-const jaLancado = (m, contaId) => db.lancamentos.some((l) => l.contaId === contaId && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && (l.data === m.data || l.pagoEm === m.data));
+// Já lançado e pago? Mesma conta, mesmo tipo e valor, na mesma data (ou paga nesse dia)
+const jaLancado = (m, contaId) => db.lancamentos.some((l) => l.pago && l.contaId === contaId && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && (l.data === m.data || l.pagoEm === m.data));
 function marcarDuplicados() {
   const contaId = $("#pdf-conta", dlg)?.value; if (!impPdf || !contaId) return;
   impPdf.linhas.forEach((m) => { const d = jaLancado(m, contaId); if (d && !m.dup) m.sel = false; m.dup = d; });
+  conciliarExtrato(contaId);
+}
+// Conciliação: lançamentos em aberto (previstos) com o mesmo tipo e valor, até 10 dias antes ou depois da data do extrato.
+// A linha do extrato marca o previsto como pago em vez de criar outro lançamento.
+const diasEntre = (a, b) => Math.abs((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
+function candidatosConciliacao(m, contaId) {
+  return db.lancamentos.filter((l) => !l.pago && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && diasEntre(l.data, m.data) <= 10)
+    .sort((a, b) => (a.contaId === contaId ? 0 : 1) - (b.contaId === contaId ? 0 : 1) || diasEntre(a.data, m.data) - diasEntre(b.data, m.data)).map((l) => l.id);
+}
+function conciliarExtrato(contaId) {
+  const usados = new Set(impPdf.linhas.filter((m) => m.conc && m.concManual).map((m) => m.conc));
+  for (const m of impPdf.linhas) {
+    m.cands = m.dup ? [] : candidatosConciliacao(m, contaId);
+    if (m.concManual && m.cands.includes(m.conc)) continue;
+    m.concManual = false; m.conc = m.cands.find((id) => !usados.has(id)) || "";
+    if (m.conc) { usados.add(m.conc); puxarDoPrevisto(m); }
+  }
+}
+// Ao conciliar, categoria e contato vazios vêm do lançamento previsto
+function puxarDoPrevisto(m) {
+  const l = db.lancamentos.find((x) => x.id === m.conc); if (!l) return;
+  if (!m.categoriaId || m.sugerido) m.categoriaId = l.categoriaId || m.categoriaId;
+  if (!m.clienteId || m.sugerido) m.clienteId = l.clienteId || m.clienteId;
 }
 async function importarPdf(input, senha) {
   const arq = input.files?.[0] || input._arq; if (!arq) return;
@@ -1821,7 +1844,7 @@ function linhaExtrato(m, i) {
   return `<tr data-i="${i}" class="${m.sel ? "" : "pdf-off"}">
     <td><input type="checkbox" data-act="pdf-sel" ${m.sel ? "checked" : ""} aria-label="Importar esta linha"></td>
     <td><input class="input" type="date" name="d" value="${m.data}" data-act="pdf-campo" style="width:136px"></td>
-    <td style="min-width:220px"><input class="input" name="ds" value="${esc(m.descricao)}" data-act="pdf-campo">${m.dup ? '<div class="small" style="color:var(--warning);margin-top:2px">Parece já lançado (mesmo valor e data nesta conta)</div>' : m.sugerido ? '<div class="small muted" style="margin-top:2px">Classificação sugerida pelo histórico</div>' : ""}</td>
+    <td style="min-width:260px"><input class="input" name="ds" value="${esc(m.descricao)}" data-act="pdf-campo">${m.cands?.length ? `<select class="input" name="cc" data-act="pdf-conc" style="width:100%;margin-top:4px;${m.conc ? "border-color:var(--rec)" : ""}"><option value="">Não conciliar: criar lançamento novo</option>${m.cands.map((id) => { const l = db.lancamentos.find((x) => x.id === id); return `<option value="${id}" ${id === m.conc ? "selected" : ""}>Baixar: ${esc(l.descricao || "SEM DESCRIÇÃO")} · venc. ${dataBR(l.data).slice(0, 5)}</option>`; }).join("")}</select>${m.conc ? '<div class="small" style="color:var(--rec);margin-top:2px">Conciliado: o lançamento previsto passa a pago, sem criar outro</div>' : ""}` : ""}${m.dup ? '<div class="small" style="color:var(--warning);margin-top:2px">Parece já lançado (mesmo valor e data nesta conta)</div>' : m.conc ? "" : m.sugerido ? '<div class="small muted" style="margin-top:2px">Classificação sugerida pelo histórico</div>' : ""}</td>
     <td><select class="input" name="t" data-act="pdf-tipo" style="width:150px">${opts([["entrada", "Recebimento"], ["saida", "Despesa"]], m.tipo)}</select></td>
     <td><select class="input" name="c" data-act="pdf-cat" style="min-width:150px">${opcoesCategoria(m.tipo, m.categoriaId).replace(/<option value="__editar">.*?<\/option>/, "")}</select></td>
     <td><select class="input" name="p" data-act="pdf-pessoa" style="min-width:150px">${opcoesPessoa(m.clienteId).replace(/<option value="__editar">.*?<\/option>/, "")}</select></td>
@@ -1829,18 +1852,18 @@ function linhaExtrato(m, i) {
 }
 function resumoExtrato() {
   const sel = impPdf.linhas.filter((m) => m.sel), e = sel.filter((m) => m.tipo === "entrada"), s = sel.filter((m) => m.tipo === "saida");
-  const semCat = sel.filter((m) => !m.categoriaId).length, dups = impPdf.linhas.filter((m) => m.dup).length;
-  return `<b>${sel.length}</b> de ${impPdf.linhas.length} marcadas · Recebimentos <b style="color:var(--rec)">${R$(soma(e))}</b> (${e.length}) · Despesas <b style="color:var(--desp)">${R$(soma(s))}</b> (${s.length})${semCat ? ` · ${semCat} sem categoria` : ""}${dups ? ` · ${dups} parece(m) já lançada(s), desmarcada(s)` : ""}`;
+  const conc = sel.filter((m) => m.conc).length, semCat = sel.filter((m) => !m.categoriaId).length, dups = impPdf.linhas.filter((m) => m.dup).length;
+  return `<b>${sel.length}</b> de ${impPdf.linhas.length} marcadas · Recebimentos <b style="color:var(--rec)">${R$(soma(e))}</b> (${e.length}) · Despesas <b style="color:var(--desp)">${R$(soma(s))}</b> (${s.length})${conc ? ` · <b style="color:var(--rec)">${conc} conciliada(s)</b> com lançamentos previstos` : ""}${semCat ? ` · ${semCat} sem categoria` : ""}${dups ? ` · ${dups} parece(m) já lançada(s), desmarcada(s)` : ""}`;
 }
 function revisarExtrato(contaId) {
   dlg.style.width = "min(1240px, calc(100vw - 24px))";
   const per = impPdf.periodo ? ` · período ${dataBR(impPdf.periodo.de)} a ${dataBR(impPdf.periodo.ate)}` : "";
   dlg.innerHTML = `<form data-form="f-imp-pdf"><div class="dh"><h2 style="margin:0">Conferir extrato</h2><button type="button" class="btn sm" data-act="fechar" aria-label="Fechar">×</button></div><div class="db" style="max-height:72vh">
-    <p class="small muted" style="margin:0 0 10px">${esc(impPdf.nome)}${impPdf.banco ? " · " + esc(impPdf.banco.toUpperCase()) : ""}${per}. Confira cada linha, corrija o que precisar e escolha categoria e contato. Só entra no financeiro o que estiver marcado, como já pago.</p>
+    <p class="small muted" style="margin:0 0 10px">${esc(impPdf.nome)}${impPdf.banco ? " · " + esc(impPdf.banco.toUpperCase()) : ""}${per}. Confira cada linha, corrija o que precisar e escolha categoria e contato. Quando já existe um lançamento previsto em aberto com o mesmo valor, a linha é conciliada com ele (ele passa a pago) em vez de criar outro. Só entra no financeiro o que estiver marcado.</p>
     ${impPdf.fatura ? '<p class="small" style="margin:0 0 10px;color:var(--warning)">Parece uma fatura de cartão: as compras vieram como despesas. Se algo veio trocado, use "Inverter tipo".</p>' : ""}
     <div class="actions" style="margin-bottom:10px;align-items:end"><label class="field" style="margin:0"><span>Conta bancária do extrato</span><select class="input" id="pdf-conta" name="contaId" data-act="pdf-conta">${opts(contasAtivas().map((c) => [c.id, c.nome]), contaId)}</select></label>
       <button type="button" class="btn sm" data-act="pdf-todos" data-v="1">Marcar todas</button><button type="button" class="btn sm" data-act="pdf-todos" data-v="0">Desmarcar todas</button><button type="button" class="btn sm" data-act="pdf-inverter">Inverter tipo das marcadas</button></div>
-    <div style="overflow-x:auto"><table class="parc" id="pdf-tab"><thead><tr><th></th><th>Data</th><th>Descrição</th><th>Tipo</th><th>Categoria</th><th>Contato</th><th class="num">Valor</th></tr></thead><tbody></tbody></table></div>
+    <div style="overflow-x:auto"><table class="parc" id="pdf-tab"><thead><tr><th></th><th>Data</th><th>Descrição / conciliação</th><th>Tipo</th><th>Categoria</th><th>Contato</th><th class="num">Valor</th></tr></thead><tbody></tbody></table></div>
     <p class="small" id="pdf-resumo" style="margin:10px 0 0"></p>
     <p class="small muted" style="margin:6px 0 0">Dica: ao escolher a categoria ou o contato de uma linha, as outras com a mesma descrição e ainda vazias recebem o mesmo. Nas próximas importações, o que você classificar agora vira sugestão.</p>
     <div class="err" id="err-dlg"></div></div>
@@ -1870,8 +1893,13 @@ function mudouExtrato(el) {
   const tr = el.closest("tr[data-i]"); if (!tr) return;
   const m = lerLinhaExtrato(tr);
   if (act === "pdf-sel") { m.sel = el.checked; tr.classList.toggle("pdf-off", !m.sel); return atualizarResumoExtrato(); }
-  if (act === "pdf-campo") { if (el.name === "d" || el.name === "v") { const d = m.dup; m.dup = jaLancado(m, $("#pdf-conta", dlg).value); if (d !== m.dup) { if (m.dup) m.sel = false; tr.outerHTML = linhaExtrato(m, Number(tr.dataset.i)); } } return atualizarResumoExtrato(); }
-  if (act === "pdf-tipo") { m.tipo = el.value; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; tr.outerHTML = linhaExtrato(m, Number(tr.dataset.i)); return atualizarResumoExtrato(); }
+  if (act === "pdf-campo") { if (el.name === "d" || el.name === "v") { m.concManual = false; marcarDuplicados(); return desenharExtrato(); } return atualizarResumoExtrato(); }
+  if (act === "pdf-conc") {
+    const outro = el.value && impPdf.linhas.find((o) => o !== m && o.conc === el.value);
+    if (outro) { outro.conc = ""; outro.concManual = true; toast("Esse lançamento estava em outra linha; lá ficou como lançamento novo"); }
+    m.conc = el.value; m.concManual = true; if (m.conc) puxarDoPrevisto(m); return desenharExtrato();
+  }
+  if (act === "pdf-tipo") { m.tipo = el.value; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; m.concManual = false; conciliarExtrato($("#pdf-conta", dlg).value); return desenharExtrato(); }
   const qual = act === "pdf-cat" ? "categoriaId" : "clienteId";
   if (el.value === "__novo") {
     el.value = m[qual] || "";
@@ -1897,11 +1925,16 @@ function concluirExtrato(f) {
   if (!sel.length) return erro("Marque pelo menos uma linha.");
   const ruim = sel.find((m) => !m.data || !(m.valor > 0));
   if (ruim) return erro(`Confira a linha "${ruim.descricao || "sem descrição"}": falta a data ou o valor.`);
-  for (const m of sel) db.lancamentos.push(novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: (m.descricao || "MOVIMENTAÇÃO").toUpperCase(), categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId, documento: "EXTRATO PDF" }));
+  let nConc = 0;
+  for (const m of sel) {
+    const prev = m.conc && db.lancamentos.find((l) => l.id === m.conc && !l.pago);
+    if (prev) { Object.assign(prev, { pago: true, pagoEm: m.data, contaId, categoriaId: m.categoriaId || prev.categoriaId || null, clienteId: m.clienteId || prev.clienteId || null }); nConc++; continue; }
+    db.lancamentos.push(novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: (m.descricao || "MOVIMENTAÇÃO").toUpperCase(), categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId, documento: "EXTRATO PDF" }));
+  }
   salvar();
   const meses = sel.map((m) => m.data.slice(0, 7)).sort();
   fMes = meses[meses.length - 1]; impPdf = null; dlg.close();
-  toast(`${sel.length} lançamento(s) importado(s) do extrato`);
+  toast(nConc ? `${sel.length - nConc} lançamento(s) novo(s) e ${nConc} conciliado(s) (marcados como pagos)` : `${sel.length} lançamento(s) importado(s) do extrato`);
   ir("#/financeiro/transacoes");
 }
 
@@ -2165,7 +2198,7 @@ document.addEventListener("click", (e) => {
     bloquear: () => { finAte = 0; guardarSessao(); ir("#/painel"); },
     "novo-lanc": () => formLanc({ tipo: el.dataset.tipo || "entrada", clienteId: el.dataset.cliente || null, prospeccaoId: el.dataset.prosp || null }),
     "pdf-todos": () => { dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); impPdf.linhas.forEach((m) => (m.sel = v === "1")); desenharExtrato(); },
-    "pdf-inverter": () => { dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); impPdf.linhas.forEach((m) => { if (!m.sel) return; m.tipo = m.tipo === "entrada" ? "saida" : "entrada"; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; }); desenharExtrato(); },
+    "pdf-inverter": () => { dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); impPdf.linhas.forEach((m) => { if (!m.sel) return; m.tipo = m.tipo === "entrada" ? "saida" : "entrada"; m.concManual = false; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; }); marcarDuplicados(); desenharExtrato(); },
     "editar-lanc": () => { if (finLiberado()) formLanc(db.lancamentos.find((l) => l.id === id)); },
     "f-linha": () => { if (e.target.closest("input, button, select, a")) return; linhaEd = id; fecharMenuLanc(); render(); const d = document.querySelector(`tr.editando [data-k="descricao"]`); if (d) { d.focus(); d.setSelectionRange(d.value.length, d.value.length); } },
     "f-linha-ok": () => { linhaEd = null; render(); },
@@ -2219,7 +2252,7 @@ document.addEventListener("change", (e) => {
     "f-imp-csv": () => importarArquivo(el, "csv"),
     "f-imp-ofx": () => importarArquivo(el, "ofx"),
     "f-imp-pdf": () => importarPdf(el),
-    "pdf-sel": () => mudouExtrato(el), "pdf-campo": () => mudouExtrato(el), "pdf-tipo": () => mudouExtrato(el), "pdf-cat": () => mudouExtrato(el), "pdf-pessoa": () => mudouExtrato(el), "pdf-conta": () => mudouExtrato(el),
+    "pdf-sel": () => mudouExtrato(el), "pdf-campo": () => mudouExtrato(el), "pdf-tipo": () => mudouExtrato(el), "pdf-cat": () => mudouExtrato(el), "pdf-pessoa": () => mudouExtrato(el), "pdf-conta": () => mudouExtrato(el), "pdf-conc": () => mudouExtrato(el),
     "f-imp-ct": () => importarArquivo(el, "ct"),
     "cliente-lanc": () => { if (!menuNovo(el, "pessoa")) { const sp = dlg.querySelector('select[name="prospeccaoId"]'); if (sp) sp.innerHTML = opcoesProjeto(el.value, null); } },
     "cat-lanc": () => menuNovo(el, "cat"),
