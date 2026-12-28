@@ -1789,11 +1789,11 @@ function marcarDuplicados() {
   impPdf.linhas.forEach((m) => { const d = jaLancado(m, contaId); if (d && !m.dup) m.sel = false; m.dup = d; });
   conciliarExtrato(contaId);
 }
-// Conciliação: lançamentos em aberto (previstos) com o mesmo tipo e valor, até 10 dias antes ou depois da data do extrato.
+// Conciliação: lançamentos em aberto (previstos) com o mesmo tipo e valor, até 25 dias antes ou depois da data do extrato.
 // A linha do extrato marca o previsto como pago em vez de criar outro lançamento.
 const diasEntre = (a, b) => Math.abs((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
 function candidatosConciliacao(m, contaId) {
-  return db.lancamentos.filter((l) => !l.pago && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && diasEntre(l.data, m.data) <= 10)
+  return db.lancamentos.filter((l) => !l.pago && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && diasEntre(l.data, m.data) <= 25)
     .sort((a, b) => (a.contaId === contaId ? 0 : 1) - (b.contaId === contaId ? 0 : 1) || diasEntre(a.data, m.data) - diasEntre(b.data, m.data)).map((l) => l.id);
 }
 function conciliarExtrato(contaId) {
