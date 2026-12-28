@@ -59,8 +59,8 @@ create policy "admin altera perfis" on public.perfis for update to authenticated
 -- Financeiro só para administradores; o resto para toda a equipe liberada
 drop policy if exists "equipe usa registros" on public.registros;
 create policy "equipe usa registros" on public.registros for all to authenticated
-  using (perfil_ativo() and (eh_admin() or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos')))
-  with check (perfil_ativo() and (eh_admin() or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos')));
+  using (perfil_ativo() and (eh_admin() or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos', 'conciliacao')))
+  with check (perfil_ativo() and (eh_admin() or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos', 'conciliacao')));
 
 -- Tempo real: avisa os outros navegadores quando algo muda
 alter table public.registros replica identity full;
@@ -128,8 +128,8 @@ $$;
 -- Financeiro: quem tem o menu Financeiro; equipe: quem tem o menu Equipe
 drop policy if exists "equipe usa registros" on public.registros;
 create policy "equipe usa registros" on public.registros for all to authenticated
-  using (perfil_ativo() and (pode('financeiro') or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos')))
-  with check (perfil_ativo() and (pode('financeiro') or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos')));
+  using (perfil_ativo() and (pode('financeiro') or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos', 'conciliacao')))
+  with check (perfil_ativo() and (pode('financeiro') or colecao not in ('contas', 'categorias', 'centros', 'tags', 'fornecedores', 'lancamentos', 'conciliacao')));
 drop policy if exists "admin altera perfis" on public.perfis;
 create policy "admin altera perfis" on public.perfis for update to authenticated using (pode('equipe')) with check (pode('equipe'));
 drop policy if exists "admin vê acessos" on public.acessos;
