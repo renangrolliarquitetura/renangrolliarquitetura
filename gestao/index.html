@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Gestão do Escritório · Renan Grolli Arquitetura</title><link rel="icon" href="../favicon.ico"><link rel="apple-touch-icon" href="../apple-touch-icon.png"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Gestão do Escritório · Renan Grolli Arquitetura</title><link rel="icon" href="../favicon.ico"><link rel="apple-touch-icon" href="../apple-touch-icon.png"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="extrato-pdf.js"></script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 
 <style>
 @import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Jost:wght@300;400;500;600&display=swap");
@@ -364,6 +364,7 @@ table.trans select.ie { width: auto; field-sizing: content; max-width: 240px; pa
 .selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: 13px; }
 .selbar b { margin-right: 6px; }
 .link-rec { border: 0; background: none; color: #1a7fd1; font: inherit; font-size: 13px; cursor: pointer; padding: 0; white-space: nowrap; } .link-rec:hover { text-decoration: underline; }
+tr.pdf-off td:not(:first-child) { opacity: .45; }
 table.parc td { padding: 4px 6px; } table.parc .input { padding: 6px 8px; }
 .totais { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 18px; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
 .totais b { color: var(--ink); margin-left: 4px; }
@@ -1375,7 +1376,7 @@ function finTransacoes() {
       <div class="mini">${fluxoSemestre(tres)}</div>
       <div><div class="lbl2">CONTA</div>${seletorConta()}<div class="big pos" style="margin-top:6px">${R$(saldoTotal())}</div>
         <div class="small muted">Previsão de fechamento do mês: ${R$(saldoTotal() + (atual.rPrev - atual.rReal) - (atual.dPrev - atual.dReal))}</div>
-        <div class="actions" style="margin-top:10px"><a class="btn sm" href="#/financeiro/importar">Importar extrato OFX</a><a class="btn sm" href="#/financeiro/importar">Importar movimentações</a></div></div>
+        <div class="actions" style="margin-top:10px"><a class="btn sm" href="#/financeiro/importar">Importar extrato PDF ou OFX</a><a class="btn sm" href="#/financeiro/importar">Importar movimentações</a></div></div>
     </div>
     <div class="bar mb" style="justify-content:flex-start;gap:24px">${seletorMes()}<div class="tabs">${[["entrada", "Recebimentos"], ...(fDespAberta ? GRUPOS_DESP.map((g) => ["saida", GRUPOS[g], g]) : [["saida", "Despesas", ""]])].map(([v, l, g = ""]) => `<button class="${fAba === v && fGrupo === g ? "on" : ""}" data-act="f-aba" data-v="${v}" data-g="${g}">${l}</button>`).join("")}<button class="seta-desp" data-act="f-desp-abrir" title="${fDespAberta ? "Recolher" : "Ver despesas fixas, variáveis, pessoas e impostos"}" aria-label="${fDespAberta ? "Recolher tipos de despesa" : "Expandir tipos de despesa"}" aria-expanded="${fDespAberta}">${fDespAberta ? "‹" : "›"}</button><button class="${fAba === "transf" ? "on" : ""}" data-act="f-aba" data-v="transf" data-g="">Transferências</button></div></div>
     <div class="actions mb">
@@ -1564,6 +1565,7 @@ function finImportar() {
   return `<div style="max-width:820px">
     <div class="card mb"><h2>⇪ O que deseja importar?</h2>
       ${it("▦", "Movimentações por planilha", "Arquivo .csv com as colunas: Data; Descrição; Valor; Tipo (Recebimento/Despesa); Categoria; Contato; Pago (Sim/Não).", "", `<label class="btn sm">Escolher arquivo<input type="file" accept=".csv,.txt" data-act="f-imp-csv" hidden></label>`)}
+      ${it("▤", "Extrato bancário em PDF", "Envie o PDF do extrato do banco: as receitas e despesas são lidas, você confere, corrige descrição, categoria e contato e só então elas entram como pagas.", "", `<label class="btn sm pri">Escolher PDF<input type="file" accept=".pdf,application/pdf" data-act="f-imp-pdf" hidden></label>`)}
       ${it("⌂", "Extrato bancário OFX", "Importe as movimentações do extrato OFX do seu banco. Entram como pagas, sem categoria, para você classificar.", "", `<label class="btn sm">Escolher arquivo<input type="file" accept=".ofx" data-act="f-imp-ofx" hidden></label>`)}
       ${it("☺", "Contatos", "Arquivo .csv com as colunas: Nome; Tipo (Cliente/Fornecedor/Funcionário); CPF/CNPJ; E-mail; Telefone; Cidade.", "", `<label class="btn sm">Escolher arquivo<input type="file" accept=".csv,.txt" data-act="f-imp-ct" hidden></label>`)}
       <p class="small muted" style="margin:10px 0 0">Para migrar do Zenply: em Importar / Exportar &gt; Transações, exporte a planilha, salve como CSV e importe aqui.</p></div>
@@ -1748,6 +1750,159 @@ function importarArquivo(input, tipo) {
     salvar(); render(); toast(n ? `${n} registro(s) importado(s)` : "Nenhum registro reconhecido no arquivo");
   };
   fr.readAsText(arq, "utf-8");
+}
+
+/* ---------- Extrato bancário em PDF: lê no navegador, mostra para conferir e só então lança ---------- */
+let impPdf = null; // { linhas: [...], banco, nome }
+const chaveDesc = (t) => normNome(t).replace(/[^A-Z ]+/g, " ").replace(/\s+/g, " ").trim();
+// Sugestões a partir do que já foi classificado antes: mesma descrição, ou nome de um contato que aparece na descrição
+function sugestoesExtrato() {
+  const porDesc = new Map(), porPessoa = new Map();
+  const conta = (m, k, v) => { if (!k || !v) return; const x = m.get(k) || new Map(); x.set(v, (x.get(v) || 0) + 1); m.set(k, x); };
+  for (const l of db.lancamentos) {
+    if (l.tipo === "transf") continue;
+    const k = l.tipo + "|" + chaveDesc(l.descricao);
+    conta(porDesc, k + "|cat", l.categoriaId); conta(porDesc, k + "|pes", l.clienteId);
+    conta(porPessoa, l.tipo + "|" + l.clienteId, l.categoriaId);
+  }
+  const top = (x) => (x ? [...x].sort((a, b) => b[1] - a[1])[0][0] : null);
+  const pessoas = [...db.clientes, ...db.fornecedores].map((p) => ({ id: p.id, k: chaveDesc(p.nome) })).filter((p) => p.k.length >= 4).sort((a, b) => b.k.length - a.k.length);
+  return (tipo, desc) => {
+    const k = tipo + "|" + chaveDesc(desc), dk = " " + chaveDesc(desc) + " ";
+    let pes = top(porDesc.get(k + "|pes")), cat = top(porDesc.get(k + "|cat"));
+    if (!pes) pes = pessoas.find((p) => dk.includes(" " + p.k + " "))?.id || null;
+    if (!cat && pes) cat = top(porPessoa.get(tipo + "|" + pes));
+    if (cat && !fcat(cat)) cat = null; if (pes && !pessoa(pes)) pes = null;
+    if (cat && (fcat(cat).grupo === "receita") !== (tipo === "entrada")) cat = null;
+    return { categoriaId: cat, clienteId: pes };
+  };
+}
+const contasAtivas = () => db.contas.filter((c) => !c.arquivada);
+function contaDoBanco(banco) {
+  const b = normNome(banco);
+  return (b && contasAtivas().find((c) => normNome(c.nome).includes(b.split(" ")[0])))?.id || (fConta !== "todas" ? fConta : contasAtivas()[0]?.id || db.contas[0]?.id);
+}
+// Já lançado? Mesma conta, mesmo tipo e valor, na mesma data (ou paga nesse dia)
+const jaLancado = (m, contaId) => db.lancamentos.some((l) => l.contaId === contaId && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && (l.data === m.data || l.pagoEm === m.data));
+function marcarDuplicados() {
+  const contaId = $("#pdf-conta", dlg)?.value; if (!impPdf || !contaId) return;
+  impPdf.linhas.forEach((m) => { const d = jaLancado(m, contaId); if (d && !m.dup) m.sel = false; m.dup = d; });
+}
+async function importarPdf(input, senha) {
+  const arq = input.files?.[0] || input._arq; if (!arq) return;
+  input._arq = arq; if (input.value) input.value = "";
+  dlg.style.width = "min(560px, calc(100vw - 24px))";
+  dlg.innerHTML = `<div class="dh"><h2 style="margin:0">Extrato em PDF</h2></div><div class="db"><p style="margin:0">Lendo <b>${esc(arq.name)}</b>…</p><p class="small muted" style="margin:6px 0 0">A leitura é feita aqui no navegador: o arquivo não é enviado para lugar nenhum.</p></div>`;
+  if (!dlg.open) dlg.showModal();
+  let lido;
+  try {
+    if (!window.ExtratoPDF) throw new Error("leitor não carregou");
+    lido = await ExtratoPDF.ler(arq, senha);
+  } catch (e) {
+    if (e?.name === "PasswordException") return pedirSenhaPdf(input, e.code === 2);
+    dlg.innerHTML = `<div class="dh"><h2 style="margin:0">Extrato em PDF</h2></div><div class="db"><p style="margin:0">Não consegui abrir este PDF.</p><p class="small muted">${esc(e?.message || e)}. Confira a internet e tente de novo; se continuar, baixe o extrato em OFX no aplicativo do banco.</p></div><div class="df"><button type="button" class="btn pri" data-act="fechar">Fechar</button></div>`;
+    return;
+  }
+  const r = ExtratoPDF.extrair(lido.linhas);
+  if (!r.movimentos.length) {
+    dlg.innerHTML = `<div class="dh"><h2 style="margin:0">Extrato em PDF</h2></div><div class="db"><p style="margin:0">${esc(r.avisos[0] || "Nenhuma movimentação encontrada.")}</p></div><div class="df"><button type="button" class="btn pri" data-act="fechar">Fechar</button></div>`;
+    return;
+  }
+  const sugerir = sugestoesExtrato();
+  impPdf = { nome: arq.name, banco: r.banco, fatura: r.fatura, periodo: r.periodo, linhas: r.movimentos.map((m) => ({ ...m, descricao: m.descricao.toUpperCase(), sel: true, dup: false, ...sugerir(m.tipo, m.descricao) })) };
+  impPdf.linhas.forEach((m) => (m.sugerido = !!(m.categoriaId || m.clienteId)));
+  revisarExtrato(contaDoBanco(r.banco));
+}
+function pedirSenhaPdf(input, errou) {
+  dlg.innerHTML = `<form data-form="f-pdf-senha"><div class="dh"><h2 style="margin:0">PDF protegido por senha</h2></div><div class="db"><p style="margin:0 0 10px">${errou ? "Senha incorreta. Tente de novo." : "Este extrato pede senha para abrir (muitos bancos usam parte do CPF ou do CNPJ)."}</p>${campo("Senha do PDF", '<input class="input" type="password" name="senha" required autofocus autocomplete="off" style="text-transform:none">', true)}</div><div class="df"><button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn pri">Abrir</button></div></form>`;
+  impPdf = { input };
+}
+function linhaExtrato(m, i) {
+  return `<tr data-i="${i}" class="${m.sel ? "" : "pdf-off"}">
+    <td><input type="checkbox" data-act="pdf-sel" ${m.sel ? "checked" : ""} aria-label="Importar esta linha"></td>
+    <td><input class="input" type="date" name="d" value="${m.data}" data-act="pdf-campo" style="width:136px"></td>
+    <td style="min-width:220px"><input class="input" name="ds" value="${esc(m.descricao)}" data-act="pdf-campo">${m.dup ? '<div class="small" style="color:var(--warning);margin-top:2px">Parece já lançado (mesmo valor e data nesta conta)</div>' : m.sugerido ? '<div class="small muted" style="margin-top:2px">Classificação sugerida pelo histórico</div>' : ""}</td>
+    <td><select class="input" name="t" data-act="pdf-tipo" style="width:150px">${opts([["entrada", "Recebimento"], ["saida", "Despesa"]], m.tipo)}</select></td>
+    <td><select class="input" name="c" data-act="pdf-cat" style="min-width:150px">${opcoesCategoria(m.tipo, m.categoriaId).replace(/<option value="__editar">.*?<\/option>/, "")}</select></td>
+    <td><select class="input" name="p" data-act="pdf-pessoa" style="min-width:150px">${opcoesPessoa(m.clienteId).replace(/<option value="__editar">.*?<\/option>/, "")}</select></td>
+    <td class="num"><input class="input" name="v" value="${R$(m.valor)}" data-mask="moeda" inputmode="numeric" data-act="pdf-campo" style="width:120px;text-align:right;color:${m.tipo === "entrada" ? "var(--rec)" : "var(--desp)"}"></td></tr>`;
+}
+function resumoExtrato() {
+  const sel = impPdf.linhas.filter((m) => m.sel), e = sel.filter((m) => m.tipo === "entrada"), s = sel.filter((m) => m.tipo === "saida");
+  const semCat = sel.filter((m) => !m.categoriaId).length, dups = impPdf.linhas.filter((m) => m.dup).length;
+  return `<b>${sel.length}</b> de ${impPdf.linhas.length} marcadas · Recebimentos <b style="color:var(--rec)">${R$(soma(e))}</b> (${e.length}) · Despesas <b style="color:var(--desp)">${R$(soma(s))}</b> (${s.length})${semCat ? ` · ${semCat} sem categoria` : ""}${dups ? ` · ${dups} parece(m) já lançada(s), desmarcada(s)` : ""}`;
+}
+function revisarExtrato(contaId) {
+  dlg.style.width = "min(1240px, calc(100vw - 24px))";
+  const per = impPdf.periodo ? ` · período ${dataBR(impPdf.periodo.de)} a ${dataBR(impPdf.periodo.ate)}` : "";
+  dlg.innerHTML = `<form data-form="f-imp-pdf"><div class="dh"><h2 style="margin:0">Conferir extrato</h2><button type="button" class="btn sm" data-act="fechar" aria-label="Fechar">×</button></div><div class="db" style="max-height:72vh">
+    <p class="small muted" style="margin:0 0 10px">${esc(impPdf.nome)}${impPdf.banco ? " · " + esc(impPdf.banco.toUpperCase()) : ""}${per}. Confira cada linha, corrija o que precisar e escolha categoria e contato. Só entra no financeiro o que estiver marcado, como já pago.</p>
+    ${impPdf.fatura ? '<p class="small" style="margin:0 0 10px;color:var(--warning)">Parece uma fatura de cartão: as compras vieram como despesas. Se algo veio trocado, use "Inverter tipo".</p>' : ""}
+    <div class="actions" style="margin-bottom:10px;align-items:end"><label class="field" style="margin:0"><span>Conta bancária do extrato</span><select class="input" id="pdf-conta" name="contaId" data-act="pdf-conta">${opts(contasAtivas().map((c) => [c.id, c.nome]), contaId)}</select></label>
+      <button type="button" class="btn sm" data-act="pdf-todos" data-v="1">Marcar todas</button><button type="button" class="btn sm" data-act="pdf-todos" data-v="0">Desmarcar todas</button><button type="button" class="btn sm" data-act="pdf-inverter">Inverter tipo das marcadas</button></div>
+    <div style="overflow-x:auto"><table class="parc" id="pdf-tab"><thead><tr><th></th><th>Data</th><th>Descrição</th><th>Tipo</th><th>Categoria</th><th>Contato</th><th class="num">Valor</th></tr></thead><tbody></tbody></table></div>
+    <p class="small" id="pdf-resumo" style="margin:10px 0 0"></p>
+    <p class="small muted" style="margin:6px 0 0">Dica: ao escolher a categoria ou o contato de uma linha, as outras com a mesma descrição e ainda vazias recebem o mesmo. Nas próximas importações, o que você classificar agora vira sugestão.</p>
+    <div class="err" id="err-dlg"></div></div>
+    <div class="df"><button type="button" class="btn" data-act="fechar">Cancelar</button><button class="btn pri" id="pdf-ok">Importar</button></div></form>`;
+  if (!dlg.open) dlg.showModal();
+  marcarDuplicados(); desenharExtrato();
+}
+function desenharExtrato() {
+  dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); // não perde o que já foi digitado
+  $("#pdf-tab tbody", dlg).innerHTML = impPdf.linhas.map(linhaExtrato).join("");
+  atualizarResumoExtrato();
+}
+function atualizarResumoExtrato() {
+  $("#pdf-resumo", dlg).innerHTML = resumoExtrato();
+  const n = impPdf.linhas.filter((m) => m.sel).length, b = $("#pdf-ok", dlg);
+  b.textContent = n ? `Importar ${n} lançamento${n > 1 ? "s" : ""}` : "Importar"; b.disabled = !n;
+}
+// Lê da tela os campos de texto de uma linha
+function lerLinhaExtrato(tr) {
+  const m = impPdf.linhas[Number(tr.dataset.i)], q = (n) => tr.querySelector(`[name="${n}"]`);
+  m.data = q("d").value || m.data; m.descricao = q("ds").value.toUpperCase(); const v = parseValor(q("v").value); if (!isNaN(v)) m.valor = Math.round(v * 100) / 100;
+  return m;
+}
+function mudouExtrato(el) {
+  const act = el.dataset.act;
+  if (act === "pdf-conta") { marcarDuplicados(); return desenharExtrato(); }
+  const tr = el.closest("tr[data-i]"); if (!tr) return;
+  const m = lerLinhaExtrato(tr);
+  if (act === "pdf-sel") { m.sel = el.checked; tr.classList.toggle("pdf-off", !m.sel); return atualizarResumoExtrato(); }
+  if (act === "pdf-campo") { if (el.name === "d" || el.name === "v") { const d = m.dup; m.dup = jaLancado(m, $("#pdf-conta", dlg).value); if (d !== m.dup) { if (m.dup) m.sel = false; tr.outerHTML = linhaExtrato(m, Number(tr.dataset.i)); } } return atualizarResumoExtrato(); }
+  if (act === "pdf-tipo") { m.tipo = el.value; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; tr.outerHTML = linhaExtrato(m, Number(tr.dataset.i)); return atualizarResumoExtrato(); }
+  const qual = act === "pdf-cat" ? "categoriaId" : "clienteId";
+  if (el.value === "__novo") {
+    el.value = m[qual] || "";
+    return cadastroRapido(act === "pdf-cat" ? "cat" : "pessoa", null, m.tipo, (id) => { aplicarExtrato(m, qual, id); });
+  }
+  aplicarExtrato(m, qual, el.value || null);
+}
+// Põe a categoria/contato na linha e nas outras com a mesma descrição que ainda estão vazias
+function aplicarExtrato(m, qual, valor) {
+  m[qual] = valor; m.sugerido = false; let n = 0;
+  if (valor) for (const o of impPdf.linhas) {
+    if (o === m || o[qual] || chaveDesc(o.descricao) !== chaveDesc(m.descricao)) continue;
+    if (qual === "categoriaId" && o.tipo !== m.tipo) continue;
+    o[qual] = valor; n++;
+  }
+  desenharExtrato();
+  if (n) toast(`Aplicado também a ${n} linha(s) com a mesma descrição`);
+}
+function concluirExtrato(f) {
+  const erro = (msg) => { const el = $("#err-dlg", dlg); if (el) el.textContent = msg; };
+  f.querySelectorAll("tr[data-i]").forEach(lerLinhaExtrato);
+  const contaId = $("#pdf-conta", dlg).value, sel = impPdf.linhas.filter((m) => m.sel);
+  if (!sel.length) return erro("Marque pelo menos uma linha.");
+  const ruim = sel.find((m) => !m.data || !(m.valor > 0));
+  if (ruim) return erro(`Confira a linha "${ruim.descricao || "sem descrição"}": falta a data ou o valor.`);
+  for (const m of sel) db.lancamentos.push(novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: (m.descricao || "MOVIMENTAÇÃO").toUpperCase(), categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId, documento: "EXTRATO PDF" }));
+  salvar();
+  const meses = sel.map((m) => m.data.slice(0, 7)).sort();
+  fMes = meses[meses.length - 1]; impPdf = null; dlg.close();
+  toast(`${sel.length} lançamento(s) importado(s) do extrato`);
+  ir("#/financeiro/transacoes");
 }
 
 /* ---------- Configurações ---------- */
@@ -2009,6 +2164,8 @@ document.addEventListener("click", (e) => {
   const A = {
     bloquear: () => { finAte = 0; guardarSessao(); ir("#/painel"); },
     "novo-lanc": () => formLanc({ tipo: el.dataset.tipo || "entrada", clienteId: el.dataset.cliente || null, prospeccaoId: el.dataset.prosp || null }),
+    "pdf-todos": () => { dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); impPdf.linhas.forEach((m) => (m.sel = v === "1")); desenharExtrato(); },
+    "pdf-inverter": () => { dlg.querySelectorAll("#pdf-tab tr[data-i]").forEach(lerLinhaExtrato); impPdf.linhas.forEach((m) => { if (!m.sel) return; m.tipo = m.tipo === "entrada" ? "saida" : "entrada"; if (m.categoriaId && (fcat(m.categoriaId)?.grupo === "receita") !== (m.tipo === "entrada")) m.categoriaId = null; }); desenharExtrato(); },
     "editar-lanc": () => { if (finLiberado()) formLanc(db.lancamentos.find((l) => l.id === id)); },
     "f-linha": () => { if (e.target.closest("input, button, select, a")) return; linhaEd = id; fecharMenuLanc(); render(); const d = document.querySelector(`tr.editando [data-k="descricao"]`); if (d) { d.focus(); d.setSelectionRange(d.value.length, d.value.length); } },
     "f-linha-ok": () => { linhaEd = null; render(); },
@@ -2061,6 +2218,8 @@ document.addEventListener("change", (e) => {
     "f-rel-pend": () => { fRelPend = el.checked; render(); },
     "f-imp-csv": () => importarArquivo(el, "csv"),
     "f-imp-ofx": () => importarArquivo(el, "ofx"),
+    "f-imp-pdf": () => importarPdf(el),
+    "pdf-sel": () => mudouExtrato(el), "pdf-campo": () => mudouExtrato(el), "pdf-tipo": () => mudouExtrato(el), "pdf-cat": () => mudouExtrato(el), "pdf-pessoa": () => mudouExtrato(el), "pdf-conta": () => mudouExtrato(el),
     "f-imp-ct": () => importarArquivo(el, "ct"),
     "cliente-lanc": () => { if (!menuNovo(el, "pessoa")) { const sp = dlg.querySelector('select[name="prospeccaoId"]'); if (sp) sp.innerHTML = opcoesProjeto(el.value, null); } },
     "cat-lanc": () => menuNovo(el, "cat"),
@@ -2181,6 +2340,8 @@ document.addEventListener("submit", (e) => {
     }
     salvar(); dlg.close(); return render();
   }
+  if (nome === "f-imp-pdf") return concluirExtrato(f);
+  if (nome === "f-pdf-senha") { const inp0 = impPdf?.input; if (inp0) importarPdf(inp0, v("senha")); return; }
   if (nome === "f-serie") {
     const l = db.lancamentos.find((x) => x.id === f.dataset.id); if (!l) return dlg.close();
     const datas = fd.getAll("pd").map(String), vals = fd.getAll("pv").map((x) => parseValor(x));
@@ -2396,6 +2557,7 @@ document.addEventListener("submit", (e) => {
   }
 });
 
+dlg.addEventListener("close", () => { dlg.style.width = ""; });
 dlg.addEventListener("close", () => { if (renderPendente) { renderPendente = false; setTimeout(render); } });
 document.addEventListener("focusout", () => setTimeout(() => { if (renderPendente && !dlg.open && !document.activeElement?.matches?.("input, textarea, select")) { renderPendente = false; render(); } }, 300));
 
