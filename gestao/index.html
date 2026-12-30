@@ -1779,9 +1779,12 @@ function sugestoesExtrato() {
   };
 }
 const contasAtivas = () => db.contas.filter((c) => !c.arquivada);
+// Conta principal: a que tem "principal" no nome; se nenhuma tiver, a primeira ativa
+const contaPrincipal = () => (contasAtivas().find((c) => /principal/i.test(c.nome)) || contasAtivas()[0] || db.contas[0])?.id;
+// Conta do extrato: a do banco lido (Sicredi, Inter...), senão a conta principal
 function contaDoBanco(banco) {
   const b = normNome(banco);
-  return (b && contasAtivas().find((c) => normNome(c.nome).includes(b.split(" ")[0])))?.id || (fConta !== "todas" ? fConta : contasAtivas()[0]?.id || db.contas[0]?.id);
+  return (b && contasAtivas().find((c) => normNome(c.nome).includes(b.split(" ")[0])))?.id || contaPrincipal();
 }
 // Já lançado e pago? Mesma conta, mesmo tipo e valor, na mesma data (ou paga nesse dia)
 const jaLancado = (m, contaId) => db.lancamentos.some((l) => l.pago && l.contaId === contaId && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && (l.data === m.data || l.pagoEm === m.data));
@@ -1853,16 +1856,20 @@ function pedirSenhaPdf(input, errou) {
 }
 
 /* ---------- página Conciliação ---------- */
+// Pagamento da linha: à vista, parcelado ou repetir. A linha do extrato é a 1ª (paga); as seguintes entram como previstas.
+const modoConc = (m) => (m.modo === "parcelado" || m.modo === "repetir" ? m.modo : "");
+const vezesConc = (m) => Math.min(Math.max(Math.round(Number(m.vezes)) || (m.modo === "parcelado" ? 2 : 12), 2), 120);
 const semEditar = (html) => html.replace(/<option value="__editar">.*?<\/option>/, "");
 function linhaConc(m, s, todas) {
   const off = !m.sel;
   return `<tr data-id="${m.id}" class="${off ? "pdf-off" : ""}">
     <td><input type="checkbox" data-act="cc-sel" data-id="${m.id}" ${m.sel ? "checked" : ""} aria-label="Marcar"></td>
-    <td><input class="input" type="date" value="${m.data}" data-act="cc-data" data-id="${m.id}" style="width:136px">${todas ? `<div class="small muted" style="margin-top:2px">${esc(contaNome(m.contaId))}</div>` : ""}</td>
-    <td style="min-width:260px"><input class="input" value="${esc(m.descricao)}" data-act="cc-desc" data-id="${m.id}">
+    <td><input class="input" type="date" value="${m.data}" data-act="cc-data" data-id="${m.id}" style="width:172px"><select class="input" data-act="cc-conta" data-id="${m.id}" style="width:172px;margin-top:4px" aria-label="Conta" title="Conta onde a transação entra">${opts(contasAtivas().map((c) => [c.id, c.nome]).concat(contasAtivas().some((c) => c.id === m.contaId) ? [] : [[m.contaId, contaNome(m.contaId)]]), m.contaId)}</select></td>
+    <td style="min-width:170px"><input class="input" value="${esc(m.descricao)}" data-act="cc-desc" data-id="${m.id}">
       ${s.cands.length ? `<select class="input" data-act="cc-conc" data-id="${m.id}" style="width:100%;margin-top:4px;${s.conc ? "border-color:var(--rec)" : ""}"><option value="">Não conciliar: criar lançamento novo</option>${s.cands.map((id) => { const l = db.lancamentos.find((x) => x.id === id); return `<option value="${id}" ${id === s.conc ? "selected" : ""}>Baixar: ${esc(l.descricao || "SEM DESCRIÇÃO")} · venc. ${dataBR(l.data).slice(0, 5)}${l.contaId !== m.contaId ? " · " + esc(contaNome(l.contaId)) : ""}</option>`; }).join("")}</select>` : ""}
       ${s.dup ? '<div class="small" style="color:var(--warning);margin-top:2px">Parece já lançado (mesmo valor e data nesta conta)</div>' : s.conc ? '<div class="small" style="color:var(--rec);margin-top:2px">Conciliado: o lançamento previsto passa a pago, sem criar outro</div>' : m.sugerido ? '<div class="small muted" style="margin-top:2px">Classificação sugerida pelo histórico</div>' : '<div class="small muted" style="margin-top:2px">Vira lançamento novo</div>'}</td>
-    <td><select class="input" data-act="cc-tipo" data-id="${m.id}" style="width:140px">${opts([["entrada", "Recebimento"], ["saida", "Despesa"]], m.tipo)}</select></td>
+    <td><select class="input" data-act="cc-tipo" data-id="${m.id}" style="width:185px">${opts([["entrada", "Recebimento"], ["saida", "Despesa"]], m.tipo)}</select>
+      ${s.conc ? "" : `<select class="input" data-act="cc-pagto" data-id="${m.id}" style="width:185px;margin-top:4px" aria-label="Pagamento">${opts([["avista", "À vista"], ["parcelado", "Parcelado"], ["repetir", "Repetir transação"]], m.modo || "avista")}</select>${modoConc(m) ? `<div style="display:flex;gap:4px;align-items:center;margin-top:4px;width:185px"><input class="input" type="number" min="2" max="120" value="${vezesConc(m)}" data-act="cc-vezes" data-id="${m.id}" style="width:56px;padding-left:6px;padding-right:4px" aria-label="${m.modo === "parcelado" ? "Número de parcelas" : "Quantas vezes"}" title="${m.modo === "parcelado" ? "Número de parcelas (contando esta)" : "Quantas vezes (contando esta)"}"><span class="small muted">x</span><select class="input" data-act="cc-freq" data-id="${m.id}" style="flex:1;min-width:0;padding-left:6px" aria-label="Frequência">${opts(FREQS, m.freq || "mensal")}</select></div><div class="small muted" style="margin-top:2px;max-width:185px">${m.modo === "parcelado" ? `Esta é a parcela 1 de ${vezesConc(m)}. As outras ${vezesConc(m) - 1} ficam previstas` : `Esta é a 1ª de ${vezesConc(m)}. As outras ${vezesConc(m) - 1} ficam previstas`}</div>` : ""}`}</td>
     <td style="min-width:190px"><select class="input" data-act="cc-cat" data-id="${m.id}" style="width:100%" aria-label="Categoria">${semEditar(opcoesCategoria(m.tipo, m.categoriaId)).replace(">Selecione...<", ">Categoria...<")}</select><select class="input" data-act="cc-pessoa" data-id="${m.id}" style="width:100%;margin-top:4px" aria-label="Contato">${semEditar(opcoesPessoa(m.clienteId)).replace(">Selecione...<", ">Contato...<")}</select></td>
     <td class="num"><input class="input" value="${R$(m.valor)}" data-mask="moeda" inputmode="numeric" data-act="cc-valor" data-id="${m.id}" style="width:120px;text-align:right;color:${m.tipo === "entrada" ? "var(--rec)" : "var(--desp)"}"></td>
     <td style="white-space:nowrap"><button type="button" class="btn sm" data-act="cc-ok1" data-id="${m.id}" title="Confirmar só esta linha">✓</button> <button type="button" class="btn sm danger" data-act="cc-x1" data-id="${m.id}" title="Descartar esta linha" aria-label="Descartar">×</button></td></tr>`;
@@ -1907,6 +1914,10 @@ function mudouConc(el) {
   if (act === "cc-mover") { const ids = concVisiveis().filter((m) => m.sel); if (!el.value || !ids.length) return render(); ids.forEach((m) => { m.contaId = el.value; m.concManual = false; }); salvar(); fConcConta = el.value; render(); return toast(`${ids.length} linha(s) movida(s) para ${contaNome(el.value)}`); }
   const m = itemConc(el.dataset.id); if (!m) return;
   if (act === "cc-sel") { m.sel = el.checked; salvar(); return render(); }
+  if (act === "cc-conta") { if (!el.value) return render(); m.contaId = el.value; m.concManual = false; salvar(); render(); if (fConcConta && fConcConta !== m.contaId) toast(`Linha movida para ${contaNome(m.contaId)}`); return; }
+  if (act === "cc-pagto") { m.modo = el.value === "avista" ? "" : el.value; m.vezes = m.modo === "parcelado" ? 2 : m.modo === "repetir" ? 12 : null; m.freq = m.freq || "mensal"; salvar(); return render(); }
+  if (act === "cc-vezes") { m.vezes = Math.min(Math.max(Math.round(Number(el.value)) || 2, 2), 120); salvar(); return render(); }
+  if (act === "cc-freq") { m.freq = el.value; salvar(); return render(); }
   if (act === "cc-desc") { m.descricao = el.value.toUpperCase(); return salvar(); }
   if (act === "cc-data") { if (el.value) { m.data = el.value; m.concManual = false; } salvar(); return render(); }
   if (act === "cc-valor") { const v = parseValor(el.value); if (v > 0) { m.valor = Math.round(v * 100) / 100; m.concManual = false; } salvar(); return render(); }
@@ -1927,16 +1938,22 @@ function mudouConc(el) {
 function confirmarConc(itens) {
   const ruim = itens.find((m) => !m.data || !(m.valor > 0) || !m.contaId);
   if (ruim) return toast(`Confira "${ruim.descricao}": falta data, valor ou conta.`);
-  const sit = situacaoConc(); let nConc = 0;
+  const sit = situacaoConc(); let nConc = 0, nSerie = 0;
   for (const m of itens) {
     const prev = sit.get(m.id)?.conc && db.lancamentos.find((l) => l.id === sit.get(m.id).conc && !l.pago);
     if (prev) { Object.assign(prev, { pago: true, pagoEm: m.data, contaId: m.contaId, categoriaId: m.categoriaId || prev.categoriaId || null, clienteId: m.clienteId || prev.clienteId || null }); nConc++; }
-    else db.lancamentos.push(novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: m.descricao || "MOVIMENTAÇÃO", categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId: m.contaId, documento: m.fitid || ("EXTRATO " + (m.origem || "")).trim() }));
+    else {
+      const l = novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: m.descricao || "MOVIMENTAÇÃO", categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId: m.contaId, documento: m.fitid || ("EXTRATO " + (m.origem || "")).trim() });
+      db.lancamentos.push(l);
+      // Parcelado ou repetir: esta é a 1ª (paga); as seguintes, com o mesmo valor, ficam previstas
+      const modo = modoConc(m);
+      if (modo) { const freq = m.freq || "mensal"; aplicarSerie(l, modo, freq, gerarLinhas(m.data, vezesConc(m), freq, "repetir", m.valor)); membrosSerie(l).forEach((x) => { if (x !== l) x.documento = ""; }); nSerie += vezesConc(m) - 1; }
+    }
   }
   const ids = new Set(itens.map((m) => m.id));
   db.conciliacao = db.conciliacao.filter((m) => !ids.has(m.id));
   salvar(); render();
-  toast(nConc ? `${itens.length - nConc} lançamento(s) novo(s) e ${nConc} previsto(s) baixado(s)` : `${itens.length} lançamento(s) enviados para as transações`);
+  toast((nConc ? `${itens.length - nConc} lançamento(s) novo(s) e ${nConc} previsto(s) baixado(s)` : `${itens.length} lançamento(s) enviados para as transações`) + (nSerie ? ` · ${nSerie} parcela(s)/repetição(ões) previstas` : ""));
 }
 
 /* ---------- Configurações ---------- */
@@ -2258,7 +2275,7 @@ document.addEventListener("change", (e) => {
     "f-imp-csv": () => importarArquivo(el, "csv"),
     "f-imp-ofx": () => importarArquivo(el, "ofx"),
     "f-imp-pdf": () => importarPdf(el),
-    ...Object.fromEntries(["cc-filtro", "cc-mover", "cc-sel", "cc-desc", "cc-data", "cc-valor", "cc-tipo", "cc-conc", "cc-cat", "cc-pessoa"].map((k) => [k, () => mudouConc(el)])),
+    ...Object.fromEntries(["cc-filtro", "cc-mover", "cc-sel", "cc-conta", "cc-pagto", "cc-vezes", "cc-freq", "cc-desc", "cc-data", "cc-valor", "cc-tipo", "cc-conc", "cc-cat", "cc-pessoa"].map((k) => [k, () => mudouConc(el)])),
     "f-imp-ct": () => importarArquivo(el, "ct"),
     "cliente-lanc": () => { if (!menuNovo(el, "pessoa")) { const sp = dlg.querySelector('select[name="prospeccaoId"]'); if (sp) sp.innerHTML = opcoesProjeto(el.value, null); } },
     "cat-lanc": () => menuNovo(el, "cat"),
