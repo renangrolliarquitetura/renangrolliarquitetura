@@ -1791,18 +1791,20 @@ const jaLancado = (m, contaId) => db.lancamentos.some((l) => l.pago && l.contaId
 // Conciliação: lançamentos em aberto (previstos) com o mesmo tipo e valor, até 25 dias antes ou depois da data do extrato.
 // A linha do extrato marca o previsto como pago em vez de criar outro lançamento.
 const diasEntre = (a, b) => Math.abs((new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5);
-function candidatosConciliacao(m, contaId) {
-  return db.lancamentos.filter((l) => !l.pago && l.tipo === m.tipo && Math.abs(Number(l.valor) - m.valor) < 0.005 && diasEntre(l.data, m.data) <= 25)
-    .sort((a, b) => (a.contaId === contaId ? 0 : 1) - (b.contaId === contaId ? 0 : 1) || diasEntre(a.data, m.data) - diasEntre(b.data, m.data)).map((l) => l.id);
+// Previstos zerados (contas variáveis como luz e água, ainda sem valor) entram só como opção manual: ao baixar, recebem o valor do extrato.
+const previstoZerado = (l) => !(Number(l.valor) > 0);
+function candidatosConciliacao(m, contaId, comZerados) {
+  return db.lancamentos.filter((l) => !l.pago && l.tipo === m.tipo && diasEntre(l.data, m.data) <= 25 && (Math.abs(Number(l.valor) - m.valor) < 0.005 || (comZerados && previstoZerado(l))))
+    .sort((a, b) => previstoZerado(a) - previstoZerado(b) || (a.contaId === contaId ? 0 : 1) - (b.contaId === contaId ? 0 : 1) || diasEntre(a.data, m.data) - diasEntre(b.data, m.data)).map((l) => l.id);
 }
 // Situação de cada linha aguardando: já lançado (pago igual), previstos possíveis e qual foi escolhido (o usuário ou o automático)
 function situacaoConc() {
   const sit = new Map(), usados = new Set(db.conciliacao.filter((m) => m.concManual && m.conc).map((m) => m.conc));
   for (const m of db.conciliacao.slice().sort((a, b) => a.data.localeCompare(b.data))) {
-    const dup = jaLancado(m, m.contaId), cands = dup ? [] : candidatosConciliacao(m, m.contaId);
+    const dup = jaLancado(m, m.contaId), cands = dup ? [] : candidatosConciliacao(m, m.contaId, true);
     let conc = "";
     if (m.concManual) conc = cands.includes(m.conc) ? m.conc : "";
-    else { conc = cands.find((id) => !usados.has(id)) || ""; if (conc) usados.add(conc); }
+    else { conc = cands.find((id) => !usados.has(id) && !previstoZerado(db.lancamentos.find((l) => l.id === id))) || ""; if (conc) usados.add(conc); }
     sit.set(m.id, { dup, cands, conc });
   }
   return sit;
@@ -1866,7 +1868,7 @@ function linhaConc(m, s, todas) {
     <td><input type="checkbox" data-act="cc-sel" data-id="${m.id}" ${m.sel ? "checked" : ""} aria-label="Marcar"></td>
     <td><input class="input" type="date" value="${m.data}" data-act="cc-data" data-id="${m.id}" style="width:172px"><select class="input" data-act="cc-conta" data-id="${m.id}" style="width:172px;margin-top:4px" aria-label="Conta" title="Conta onde a transação entra">${opts(contasAtivas().map((c) => [c.id, c.nome]).concat(contasAtivas().some((c) => c.id === m.contaId) ? [] : [[m.contaId, contaNome(m.contaId)]]), m.contaId)}</select></td>
     <td style="min-width:170px"><input class="input" value="${esc(m.descricao)}" data-act="cc-desc" data-id="${m.id}">
-      ${s.cands.length ? `<select class="input" data-act="cc-conc" data-id="${m.id}" style="width:100%;margin-top:4px;${s.conc ? "border-color:var(--rec)" : ""}"><option value="">Não conciliar: criar lançamento novo</option>${s.cands.map((id) => { const l = db.lancamentos.find((x) => x.id === id); return `<option value="${id}" ${id === s.conc ? "selected" : ""}>Baixar: ${esc(l.descricao || "SEM DESCRIÇÃO")} · venc. ${dataBR(l.data).slice(0, 5)}${l.contaId !== m.contaId ? " · " + esc(contaNome(l.contaId)) : ""}</option>`; }).join("")}</select>` : ""}
+      ${s.cands.length ? `<select class="input" data-act="cc-conc" data-id="${m.id}" style="width:100%;margin-top:4px;${s.conc ? "border-color:var(--rec)" : ""}"><option value="">Não conciliar: criar lançamento novo</option>${s.cands.map((id) => { const l = db.lancamentos.find((x) => x.id === id); return `<option value="${id}" ${id === s.conc ? "selected" : ""}>Baixar: ${esc(l.descricao || "SEM DESCRIÇÃO")}${previstoZerado(l) ? " (previsto zerado)" : ""} · venc. ${dataBR(l.data).slice(0, 5)}${l.contaId !== m.contaId ? " · " + esc(contaNome(l.contaId)) : ""}</option>`; }).join("")}</select>` : ""}
       ${s.dup ? '<div class="small" style="color:var(--warning);margin-top:2px">Parece já lançado (mesmo valor e data nesta conta)</div>' : s.conc ? '<div class="small" style="color:var(--rec);margin-top:2px">Conciliado: o lançamento previsto passa a pago, sem criar outro</div>' : m.sugerido ? '<div class="small muted" style="margin-top:2px">Classificação sugerida pelo histórico</div>' : '<div class="small muted" style="margin-top:2px">Vira lançamento novo</div>'}</td>
     <td><select class="input" data-act="cc-tipo" data-id="${m.id}" style="width:185px">${opts([["entrada", "Recebimento"], ["saida", "Despesa"]], m.tipo)}</select>
       ${s.conc ? "" : `<select class="input" data-act="cc-pagto" data-id="${m.id}" style="width:185px;margin-top:4px" aria-label="Pagamento">${opts([["avista", "À vista"], ["parcelado", "Parcelado"], ["repetir", "Repetir transação"]], m.modo || "avista")}</select>${modoConc(m) ? `<div style="display:flex;gap:4px;align-items:center;margin-top:4px;width:185px"><input class="input" type="number" min="2" max="120" value="${vezesConc(m)}" data-act="cc-vezes" data-id="${m.id}" style="width:56px;padding-left:6px;padding-right:4px" aria-label="${m.modo === "parcelado" ? "Número de parcelas" : "Quantas vezes"}" title="${m.modo === "parcelado" ? "Número de parcelas (contando esta)" : "Quantas vezes (contando esta)"}"><span class="small muted">x</span><select class="input" data-act="cc-freq" data-id="${m.id}" style="flex:1;min-width:0;padding-left:6px" aria-label="Frequência">${opts(FREQS, m.freq || "mensal")}</select></div><div class="small muted" style="margin-top:2px;max-width:185px">${m.modo === "parcelado" ? `Esta é a parcela 1 de ${vezesConc(m)}. As outras ${vezesConc(m) - 1} ficam previstas` : `Esta é a 1ª de ${vezesConc(m)}. As outras ${vezesConc(m) - 1} ficam previstas`}</div>` : ""}`}</td>
@@ -1941,7 +1943,7 @@ function confirmarConc(itens) {
   const sit = situacaoConc(); let nConc = 0, nSerie = 0;
   for (const m of itens) {
     const prev = sit.get(m.id)?.conc && db.lancamentos.find((l) => l.id === sit.get(m.id).conc && !l.pago);
-    if (prev) { Object.assign(prev, { pago: true, pagoEm: m.data, contaId: m.contaId, categoriaId: m.categoriaId || prev.categoriaId || null, clienteId: m.clienteId || prev.clienteId || null }); nConc++; }
+    if (prev) { Object.assign(prev, { pago: true, pagoEm: m.data, valor: previstoZerado(prev) ? m.valor : prev.valor, contaId: m.contaId, categoriaId: m.categoriaId || prev.categoriaId || null, clienteId: m.clienteId || prev.clienteId || null }); nConc++; }
     else {
       const l = novoLanc({ tipo: m.tipo, valor: m.valor, data: m.data, pago: true, pagoEm: m.data, descricao: m.descricao || "MOVIMENTAÇÃO", categoriaId: m.categoriaId || null, clienteId: m.clienteId || null, contaId: m.contaId, documento: m.fitid || ("EXTRATO " + (m.origem || "")).trim() });
       db.lancamentos.push(l);
@@ -2135,7 +2137,7 @@ function editarNaLinha(el) {
   if (val.startsWith("__")) { el.value = l[k] || ""; return cadastroRapido(k === "categoriaId" ? "cat" : "pessoa", val === "__editar" ? l[k] : null, l.tipo, (id) => { l[k] = id; salvar(); render(); }); }
   let mudar;
   if (k === "descricao") mudar = (x) => (x.descricao = val.toUpperCase());
-  else if (k === "valor") { const n = parseValor(val); if (!n || isNaN(n) || n <= 0) { toast("Informe um valor maior que zero."); return render(); } mudar = (x) => (x.valor = Math.round(n * 100) / 100); }
+  else if (k === "valor") { const n = parseValor(val); if (val === "" || isNaN(n) || n < 0) { toast("Informe um valor (pode ser zero)."); return render(); } mudar = (x) => (x.valor = Math.round(n * 100) / 100); }
   else if (k === "data") {
     if (!val) return render();
     const d = difDias(l.data, val);
@@ -2292,7 +2294,8 @@ document.addEventListener("change", (e) => {
 /* ---------- máscaras e busca de CEP ---------- */
 const soDigitos = (t) => String(t || "").replace(/\D/g, "");
 // Valor em reais enquanto digita: os números entram pelos centavos (1 → R$ 0,01; 12345 → R$ 123,45)
-const formatarMoeda = (t) => { const d = soDigitos(t).replace(/^0+/, ""); return d ? brl.format(Number(d) / 100) : ""; };
+// Só zeros digitados viram R$ 0,00 (valor zero é aceito); apagando, o campo fica vazio
+const formatarMoeda = (t, apagando) => { const z = soDigitos(t), d = z.replace(/^0+/, ""); return d ? brl.format(Number(d) / 100) : z && !apagando ? brl.format(0) : ""; };
 // CPF até 11 dígitos; a partir do 12º vira CNPJ
 function formatarDoc(t) {
   const d = soDigitos(t).slice(0, 14);
@@ -2326,7 +2329,7 @@ document.addEventListener("input", (e) => {
   const el = e.target, mask = el.dataset?.mask; if (!mask) return;
   const pos = el.selectionStart, antes = el.value.length;
   if (mask === "maiusc") { el.value = el.value.toUpperCase(); el.setSelectionRange(pos, pos); return; }
-  if (mask === "moeda") { el.value = formatarMoeda(el.value); el.setSelectionRange(el.value.length, el.value.length); return; }
+  if (mask === "moeda") { el.value = formatarMoeda(el.value, /^delete/.test(e.inputType || "")); el.setSelectionRange(el.value.length, el.value.length); return; }
   el.value = { doc: formatarDoc, tel: formatarTel, cep: formatarCep }[mask](el.value);
   const p = pos + el.value.length - antes; el.setSelectionRange(p, p);
   if (mask === "cep" && soDigitos(el.value).length === 8) buscarCep(el.form, soDigitos(el.value));
@@ -2344,7 +2347,7 @@ document.addEventListener("submit", (e) => {
   if (nome === "lanc") {
     const valor = parseValor(v("valor")), tipo = v("tipo");
     if (tipo !== "transf" && erroSomaSerie(f)) return erro(erroSomaSerie(f));
-    if (!valor || isNaN(valor) || valor <= 0) return erro("Informe um valor maior que zero.");
+    if (v("valor") === "" || isNaN(valor) || valor < 0) return erro("Informe um valor (pode ser R$ 0,00 para deixar a previsão zerada).");
     if (tipo === "transf" && (!v("contaDestinoId") || v("contaDestinoId") === v("contaId"))) return erro("Escolha uma conta de destino diferente da origem.");
     const pago = fd.get("pago") === "on";
     const base = { tipo, valor, data: v("data"), descricao: v("descricao").toUpperCase(), pago, pagoEm: pago ? v("pagoEm") || v("data") : null, contaId: v("contaId"), contaDestinoId: tipo === "transf" ? v("contaDestinoId") : null,
@@ -2361,7 +2364,7 @@ document.addEventListener("submit", (e) => {
       const linhasAntes = modoAntes ? membros.map((x) => `${x.data}|${x.valor}`).join() : "";
       const serieMudou = modo !== modoAntes || (modo && (datas.map((d, i) => `${d}|${vals[i]}`).join() !== linhasAntes || v("freq") !== (alvo.freq || "mensal")));
       if (serieMudou) {
-        if (modo && (datas.some((d) => !d) || vals.some((x) => !x || x <= 0))) return erro("Preencha data e valor (maior que zero) em todas as parcelas.");
+        if (modo && (datas.some((d) => !d) || vals.some((x) => isNaN(x) || x < 0))) return erro("Preencha data e valor (zero ou mais) em todas as parcelas.");
         const fixos = ["pago", "pagoEm", "data", "competencia", "valor", "tipo", "documento", "prospeccaoId"];
         const mudou = Object.keys(base).filter((k) => !fixos.includes(k) && JSON.stringify(base[k] ?? null) !== JSON.stringify(alvo[k] ?? null));
         Object.assign(alvo, base);
@@ -2387,7 +2390,7 @@ document.addEventListener("submit", (e) => {
       });
     } else {
       const rep = v("repeticao"), datas = fd.getAll("pd").map(String), vals = fd.getAll("pv").map((x) => parseValor(x));
-      if (rep && (datas.some((d) => !d) || vals.some((x) => !x || isNaN(x) || x <= 0))) return erro("Preencha data e valor (maior que zero) em todas as parcelas.");
+      if (rep && (datas.some((d) => !d) || vals.some((x) => isNaN(x) || x < 0))) return erro("Preencha data e valor (zero ou mais) em todas as parcelas.");
       const linhas = rep ? (datas.length ? datas.map((d, i) => ({ data: d, valor: Math.round(vals[i] * 100) / 100 })) : gerarLinhas(base.data, Math.min(Math.max(Number(v("vezes")) || 2, 2), 120), v("freq") || "mensal", rep, valor)) : [];
       const n = rep ? linhas.length : 1;
       const l = { ...base, id: uid(), parcela: null }; db.lancamentos.push(l);
@@ -2401,7 +2404,7 @@ document.addEventListener("submit", (e) => {
     const l = db.lancamentos.find((x) => x.id === f.dataset.id); if (!l) return dlg.close();
     const datas = fd.getAll("pd").map(String), vals = fd.getAll("pv").map((x) => parseValor(x));
     if (datas.length !== Math.min(Math.max(Number(v("n")) || 2, 2), 120)) return gerarSerieDlg();
-    if (datas.some((d) => !d) || vals.some((x) => !x || isNaN(x) || x <= 0)) return erro("Preencha data e valor (maior que zero) em todas as linhas.");
+    if (datas.some((d) => !d) || vals.some((x) => isNaN(x) || x < 0)) return erro("Preencha data e valor (zero ou mais) em todas as linhas.");
     if (erroSomaSerie(f)) return erro(erroSomaSerie(f));
     aplicarSerie(l, f.dataset.modo, v("freq"), datas.map((d, i) => ({ data: d, valor: Math.round(vals[i] * 100) / 100 })));
     salvar(); dlg.close(); toast(f.dataset.modo === "parcelado" ? `${datas.length} parcelas salvas` : `${datas.length} repetições salvas`); return render();
