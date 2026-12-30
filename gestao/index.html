@@ -1804,9 +1804,10 @@ function situacaoConc() {
   }
   return sit;
 }
-let fConcConta = "", pdfPendente = null;
+let fConcConta = "", fConcTipo = "", pdfPendente = null; // fConcTipo: "" (todas), "saida" (despesas) ou "entrada" (receitas)
 const contaNome = (id) => db.contas.find((c) => c.id === id)?.nome || "SEM CONTA";
-const concVisiveis = () => db.conciliacao.filter((m) => !fConcConta || m.contaId === fConcConta);
+const concDaConta = () => db.conciliacao.filter((m) => !fConcConta || m.contaId === fConcConta);
+const concVisiveis = () => concDaConta().filter((m) => !fConcTipo || m.tipo === fConcTipo);
 // Põe as linhas lidas do extrato na Conciliação (não duplica o que já está aguardando)
 function enviarParaConciliacao(movs, contaId, origem, arquivo) {
   const sugerir = sugestoesExtrato(), jaNaFila = (m) => db.conciliacao.some((x) => x.contaId === contaId && x.data === m.data && x.tipo === m.tipo && Math.abs(x.valor - m.valor) < 0.005 && normNome(x.descOriginal || x.descricao) === normNome(m.descricao));
@@ -1872,14 +1873,18 @@ function finConciliacao() {
   const contasFila = [...new Set(db.conciliacao.map((m) => m.contaId))];
   const importar = `<label class="btn sm pri">Importar extrato PDF<input type="file" accept=".pdf,application/pdf" data-act="f-imp-pdf" hidden></label><label class="btn sm">Importar OFX<input type="file" accept=".ofx" data-act="f-imp-ofx" hidden></label>`;
   if (!db.conciliacao.length) return `<div class="card" style="max-width:820px"><h2>Conciliação</h2><p class="muted">Nada aguardando. Importe o extrato do banco: as movimentações ficam aqui para você conferir, corrigir descrição, categoria e contato, e só entram nas transações quando você confirmar.</p><div class="actions">${importar}</div></div>`;
+  const daConta = concDaConta(), nTipo = (t) => daConta.filter((m) => m.tipo === t).length;
+  const abasTipo = `<div class="tabs" role="tablist" aria-label="Filtrar por tipo">${[["saida", "Despesas", nTipo("saida")], ["entrada", "Receitas", nTipo("entrada")], ["", "Todas", daConta.length]].map(([v, l, n]) => `<button type="button" role="tab" aria-selected="${fConcTipo === v}" class="${fConcTipo === v ? "on" : ""}" data-act="cc-tipo-filtro" data-v="${v}">${l} (${n})</button>`).join("")}</div>`;
+  const vazio = `<tr><td colspan="7" class="muted" style="padding:18px 8px">${fConcTipo === "saida" ? "Nenhuma despesa aguardando" : "Nenhuma receita aguardando"}${fConcConta ? " nesta conta" : ""}. <a href="#" data-act="cc-tipo-filtro" data-v="">Ver todas</a></td></tr>`;
   const sel = lista.filter((m) => m.sel), e = sel.filter((m) => m.tipo === "entrada"), sa = sel.filter((m) => m.tipo === "saida"), nConc = sel.filter((m) => sit.get(m.id)?.conc).length, semCat = sel.filter((m) => !m.categoriaId && !sit.get(m.id)?.conc).length;
   return `<div class="card mb"><div class="bar"><div><h2 style="margin:0">Conciliação</h2><p class="small muted" style="margin:4px 0 0">Movimentações do extrato aguardando conferência. Corrija o que precisar e confirme: só então vão para as transações, já como pagas. Quando existe um lançamento previsto em aberto com o mesmo valor (até 25 dias de diferença), a linha baixa esse previsto em vez de criar outro.</p></div><div class="actions">${importar}</div></div>
+    <div style="margin-top:14px">${abasTipo}</div>
     <div class="actions" style="margin-top:12px;align-items:end">
       <label class="field" style="margin:0"><span>Conta</span><select class="input" data-act="cc-filtro">${opts([["", `Todas (${db.conciliacao.length})`], ...contasFila.map((id) => [id, `${contaNome(id)} (${db.conciliacao.filter((m) => m.contaId === id).length})`])], fConcConta)}</select></label>
       <button type="button" class="btn sm" data-act="cc-todos" data-v="1">Marcar todas</button><button type="button" class="btn sm" data-act="cc-todos" data-v="0">Desmarcar todas</button><button type="button" class="btn sm" data-act="cc-inverter">Inverter tipo das marcadas</button>
       <label class="field" style="margin:0"><span>Mover marcadas para a conta</span><select class="input" data-act="cc-mover">${opts(contasAtivas().map((c) => [c.id, c.nome]), "", "Escolha...")}</select></label></div>
-    <div style="overflow-x:auto;margin-top:12px"><table class="parc"><thead><tr><th></th><th>Data</th><th>Descrição / conciliação</th><th>Tipo</th><th>Categoria / contato</th><th class="num">Valor</th><th></th></tr></thead><tbody>${lista.map((m) => linhaConc(m, sit.get(m.id), !fConcConta)).join("")}</tbody></table></div>
-    <p class="small" style="margin:10px 0 0"><b>${sel.length}</b> de ${lista.length} marcadas · Recebimentos <b style="color:var(--rec)">${R$(soma(e))}</b> (${e.length}) · Despesas <b style="color:var(--desp)">${R$(soma(sa))}</b> (${sa.length})${nConc ? ` · <b style="color:var(--rec)">${nConc} baixam previstos</b>` : ""}${semCat ? ` · ${semCat} sem categoria` : ""}</p>
+    <div style="overflow-x:auto;margin-top:12px"><table class="parc"><thead><tr><th></th><th>Data</th><th>Descrição / conciliação</th><th>Tipo</th><th>Categoria / contato</th><th class="num">Valor</th><th></th></tr></thead><tbody>${lista.length ? lista.map((m) => linhaConc(m, sit.get(m.id), !fConcConta)).join("") : vazio}</tbody></table></div>
+    <p class="small" style="margin:10px 0 0"><b>${sel.length}</b> de ${lista.length} marcadas${fConcTipo !== "saida" ? ` · Receitas <b style="color:var(--rec)">${R$(soma(e))}</b> (${e.length})` : ""}${fConcTipo !== "entrada" ? ` · Despesas <b style="color:var(--desp)">${R$(soma(sa))}</b> (${sa.length})` : ""}${nConc ? ` · <b style="color:var(--rec)">${nConc} baixam previstos</b>` : ""}${semCat ? ` · ${semCat} sem categoria` : ""}</p>
     <p class="small muted" style="margin:4px 0 0">Ao escolher a categoria ou o contato de uma linha, as outras com a mesma descrição e ainda vazias recebem o mesmo. O que você classificar vira sugestão nas próximas importações. Tudo aqui fica salvo: dá para parar e continuar depois.</p>
     <div class="actions" style="margin-top:12px;justify-content:flex-end"><button type="button" class="btn danger" data-act="cc-descartar" ${sel.length ? "" : "disabled"}>Descartar marcadas</button><button type="button" class="btn pri" data-act="cc-confirmar" ${sel.length ? "" : "disabled"}>Confirmar ${sel.length} marcada${sel.length === 1 ? "" : "s"}</button></div></div>`;
 }
@@ -1905,7 +1910,7 @@ function mudouConc(el) {
   if (act === "cc-desc") { m.descricao = el.value.toUpperCase(); return salvar(); }
   if (act === "cc-data") { if (el.value) { m.data = el.value; m.concManual = false; } salvar(); return render(); }
   if (act === "cc-valor") { const v = parseValor(el.value); if (v > 0) { m.valor = Math.round(v * 100) / 100; m.concManual = false; } salvar(); return render(); }
-  if (act === "cc-tipo") { m.tipo = el.value; m.concManual = false; if (!catCombina(m)) m.categoriaId = null; salvar(); return render(); }
+  if (act === "cc-tipo") { m.tipo = el.value; m.concManual = false; if (!catCombina(m)) m.categoriaId = null; salvar(); render(); if (fConcTipo && fConcTipo !== m.tipo) toast(`Linha agora é ${m.tipo === "entrada" ? "receita" : "despesa"}: está no filtro ${m.tipo === "entrada" ? "Receitas" : "Despesas"}`); return; }
   if (act === "cc-conc") {
     const sit = situacaoConc(), outro = el.value && db.conciliacao.find((o) => o !== m && sit.get(o.id)?.conc === el.value);
     if (outro) { outro.conc = ""; outro.concManual = true; toast("Esse previsto estava em outra linha; lá ficou como lançamento novo"); }
@@ -2193,8 +2198,9 @@ document.addEventListener("click", (e) => {
   const A = {
     bloquear: () => { finAte = 0; guardarSessao(); ir("#/painel"); },
     "novo-lanc": () => formLanc({ tipo: el.dataset.tipo || "entrada", clienteId: el.dataset.cliente || null, prospeccaoId: el.dataset.prosp || null }),
+    "cc-tipo-filtro": () => { e.preventDefault(); fConcTipo = v || ""; render(); },
     "cc-todos": () => { concVisiveis().forEach((m) => (m.sel = v === "1")); salvar(); render(); },
-    "cc-inverter": () => { concVisiveis().forEach((m) => { if (!m.sel) return; m.tipo = m.tipo === "entrada" ? "saida" : "entrada"; m.concManual = false; if (!catCombina(m)) m.categoriaId = null; }); salvar(); render(); },
+    "cc-inverter": () => { let n = 0; concVisiveis().forEach((m) => { if (!m.sel) return; m.tipo = m.tipo === "entrada" ? "saida" : "entrada"; m.concManual = false; if (!catCombina(m)) m.categoriaId = null; n++; }); salvar(); render(); if (n && fConcTipo) toast(`${n} linha(s) passaram para o filtro ${fConcTipo === "saida" ? "Receitas" : "Despesas"}`); },
     "cc-confirmar": () => { const itens = concVisiveis().filter((m) => m.sel); if (itens.length) confirmarConc(itens); },
     "cc-ok1": () => { const m = itemConc(id); if (m) confirmarConc([m]); },
     "cc-descartar": () => { const ids = concVisiveis().filter((m) => m.sel).map((m) => m.id); if (!ids.length) return; perguntar(`Descartar ${ids.length} linha(s) do extrato? Elas não vão para as transações.`, "Descartar", () => { db.conciliacao = db.conciliacao.filter((m) => !ids.includes(m.id)); salvar(); render(); toast(`${ids.length} linha(s) descartada(s)`); }); },
