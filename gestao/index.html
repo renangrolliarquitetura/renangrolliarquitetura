@@ -217,6 +217,13 @@ a.tile { display: block; color: inherit; text-decoration: none; transition: bord
 tr.link { cursor: pointer; } tr.link:hover td { background: var(--surface-2); }
 .chart rect.hit { fill: transparent; }
 .chart g.mark:hover rect.m { opacity: .85; }
+/* fluxo de caixa do ano: eixo fixo à esquerda e os 12 meses rolando para o lado */
+.fluxo-ano .area { display: flex; align-items: flex-start; }
+.fluxo-ano .eixo { flex: 0 0 auto; }
+.fluxo-ano .rolo { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 6px; }
+.chart.fluxo-ano svg { width: auto; max-width: none; height: auto; }
+.chart.fluxo-ano text.sel { fill: var(--ink); font-weight: 600; }
+.chart.fluxo-ano rect.selbg { fill: var(--surface-2); }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--c); }
 #tip { position: fixed; pointer-events: none; z-index: 50; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: var(--shadow); display: none; max-width: 260px; }
@@ -403,6 +410,7 @@ tr.t td { background: var(--surface-2); }
   .side, .btn, .no-print, .proto, form.inline, .addform { display: none !important; }
   main { padding: 0; max-width: none; }
   .card { break-inside: avoid; }
+  .fluxo-ano .rolo { overflow: visible; }
 }
 </style>
 <div id="root"></div>
@@ -1272,6 +1280,51 @@ function fluxoSemestre(meses) {
   s += pts.map(([x, yy]) => `<circle cx="${x}" cy="${yy}" r="3.5" fill="var(--ink)"/>`).join("");
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg><div class="legend"><span style="--c:var(--rec)">Recebimentos</span><span style="--c:var(--desp)">Despesas</span><span style="--c:var(--ink)">Resultado (linha)</span></div></div>`;
 }
+// Fluxo de caixa do ano inteiro (jan a dez). Os meses ficam num trilho que rola
+// para o lado; o eixo de valores fica parado à esquerda. O mês escolhido no
+// seletor aparece destacado e o trilho abre já mostrando esse mês.
+function fluxoAno(meses, destaque) {
+  const H = 250, eixoW = 70, topo = 10, base = H - 24, col = 64, bw = 30, W = col * meses.length;
+  const max = Math.max(1, ...meses.map((m) => Math.max(m.r, m.d)));
+  const { max: M, passos } = escala(max);
+  const meio = topo + (base - topo) / 2, y = (v) => meio - (v / M) * ((base - topo) / 2);
+  const niveis = passos.flatMap((v) => (v ? [v, -v] : [0]));
+  const eixo = niveis.map((v) => `<text x="${eixoW - 6}" y="${y(v) + 4}" text-anchor="end">${R$c(v)}</text>`).join("");
+  let s = "";
+  const iSel = meses.findIndex((m) => m.ym === destaque);
+  if (iSel >= 0) s += `<rect class="selbg" x="${col * iSel}" y="0" width="${col}" height="${H}" rx="4"/>`;
+  s += `<g class="grid">${niveis.map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}"/>`).join("")}</g>`;
+  const pts = [];
+  meses.forEach((m, i) => {
+    const cx = col * i + col / 2, x0 = cx - bw / 2, res = m.r - m.d;
+    const t = `<b>${ymNome(m.ym)}</b>Recebimentos: ${R$(m.r)}<br>Despesas: ${R$(m.d)}<br>Resultado: ${R$(res)}`;
+    s += `<g class="mark" data-tip="${esc(t)}"><rect class="hit" x="${col * i}" y="0" width="${col}" height="${base}"/>
+      ${m.r ? `<rect class="m" x="${x0}" y="${y(m.r)}" width="${bw}" height="${meio - y(m.r)}" fill="var(--rec)" rx="2"/>` : ""}
+      ${m.d ? `<rect class="m" x="${x0}" y="${meio}" width="${bw}" height="${y(-m.d) - meio}" fill="var(--desp)" rx="2"/>` : ""}
+      <text x="${cx}" y="${H - 6}" text-anchor="middle" class="${i === iSel ? "sel" : ""}">${MESES[Number(m.ym.slice(5)) - 1].toUpperCase()}</text></g>`;
+    pts.push([cx, y(res)]);
+  });
+  s += `<line x1="0" x2="${W}" y1="${meio}" y2="${meio}" stroke="var(--ink)" stroke-width="2"/>`;
+  s += `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+  s += pts.map(([x, yy]) => `<circle cx="${x}" cy="${yy}" r="3.5" fill="var(--ink)"/>`).join("");
+  return `<div class="chart fluxo-ano"><div class="area"><svg class="eixo" width="${eixoW}" height="${H}" viewBox="0 0 ${eixoW} ${H}" aria-hidden="true">${eixo}</svg>
+    <div class="rolo" data-sel="${iSel}" data-col="${col}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fluxo de caixa mês a mês">${s}</svg></div></div>
+    <div class="legend"><span style="--c:var(--rec)">Recebimentos</span><span style="--c:var(--desp)">Despesas</span><span style="--c:var(--ink)">Resultado (linha)</span></div></div>`;
+}
+// Abre o trilho do fluxo do ano mostrando o mês escolhido. Se a tela só foi
+// redesenhada (sem trocar de mês), mantém onde a pessoa tinha deixado.
+let rolagemFluxo = { mes: "", x: 0 };
+function posicionarFluxoAno() {
+  const rolo = $(".fluxo-ano .rolo");
+  if (!rolo) return;
+  if (rolagemFluxo.mes === fMes) rolo.scrollLeft = rolagemFluxo.x;
+  else {
+    const i = Number(rolo.dataset.sel), col = Number(rolo.dataset.col);
+    rolo.scrollLeft = i >= 0 ? Math.max(0, col * i + col / 2 - rolo.clientWidth / 2) : 0;
+  }
+  rolagemFluxo = { mes: fMes, x: rolo.scrollLeft };
+  rolo.addEventListener("scroll", () => { rolagemFluxo = { mes: fMes, x: rolo.scrollLeft }; tip.style.display = "none"; }, { passive: true });
+}
 function calendario(ym) {
   const [a, m] = ym.split("-").map(Number), primeiro = new Date(a, m - 1, 1).getDay(), dias = new Date(a, m, 0).getDate();
   const ls = db.lancamentos.filter((l) => noMes(l, ym) && filtraConta(l));
@@ -1313,7 +1366,8 @@ function finDashboard() {
     ["Pessoas", g(atual.d, "pessoas"), g(ant.d, "pessoas"), "var(--warn-bar)"],
     ["Impostos", g(atual.d, "impostos"), g(ant.d, "impostos"), "var(--warn-bar)"],
   ];
-  const semestre = [-5, -4, -3, -2, -1, 0].map((n) => { const ym = ymAdd(fMes, n), r = resumoMes(ym); return { ym, r: r.rPrev, d: r.dPrev }; });
+  const anoSel = fMes.slice(0, 4);
+  const ano = Array.from({ length: 12 }, (_, i) => { const ym = `${anoSel}-${pad(i + 1)}`, r = resumoMes(ym); return { ym, r: r.rPrev, d: r.dPrev }; });
   const atrasos = db.lancamentos.filter((l) => atrasado(l) && filtraConta(l)).sort((a, b) => b.data.localeCompare(a.data));
   const doDia = db.lancamentos.filter((l) => l.data === fDia && filtraConta(l));
   const receita = atual.rPrev, imp = g(atual.d, "impostos"), varr = g(atual.d, "variavel"), fixa = g(atual.d, "fixa"), pes = g(atual.d, "pessoas");
@@ -1326,7 +1380,7 @@ function finDashboard() {
           ${linhaKV("Realizado:", R$(atual.rReal))}${linhaKV("Falta:", R$(atual.rPrev - atual.rReal))}${linhaKV("Previsto:", R$(atual.rPrev), "muted")}</div>
           <div class="pxr">${rosca(pct(atual.dReal, atual.dPrev), "var(--desp)")}<div class="lbl2">DESPESAS</div>${barraProg(atual.dReal, atual.dPrev, "var(--desp)")}
           ${linhaKV("Realizado:", R$(atual.dReal))}${linhaKV("Falta:", R$(atual.dPrev - atual.dReal))}${linhaKV("Previsto:", R$(atual.dPrev), "muted")}</div></div></div>
-      <div class="card"><h2>Fluxo de caixa do semestre</h2><p class="sub">Recebimentos e despesas previstos por mês</p>${fluxoSemestre(semestre)}</div>
+      <div class="card"><h2>Fluxo de caixa de ${anoSel}</h2><p class="sub">Recebimentos e despesas previstos por mês, de janeiro a dezembro. Deslize para o lado para ver os outros meses.</p>${fluxoAno(ano, fMes)}</div>
       <div class="card"><h2>Comparativo mês anterior</h2><p class="sub">${ymNome(fMes)} comparado a ${ymNome(ymAdd(fMes, -1))}</p>
         <div class="comp">${comp.map(([n, a, b, cor, forte]) => { const dif = a - b, pc = b ? Math.round((dif / b) * 10000) / 100 : 0; const bom = n.includes("RECEB") ? dif >= 0 : dif <= 0;
           return `<div class="crow ${forte ? "" : "ind"}"><div class="cn">${n}</div><div class="cv">${dif >= 0 ? "+" : "−"}${R$(Math.abs(dif))}</div><div class="cp ${bom ? "pos" : "neg"}">${dif >= 0 ? "+" : ""}${pc.toFixed(2).replace(".", ",")} % ${dif >= 0 ? "↑" : "↓"}</div>
@@ -2457,6 +2511,7 @@ function render() {
     <nav class="nav">${nav.map(([r, l]) => `<a href="#/${r}" class="${ativo === r ? "on" : ""}">${icone(r)}<span>${l}</span>${r === "financeiro" || r === "equipe" ? `<span class="lock">${finLiberado() ? "🔓" : "🔒"}</span>` : ""}</a>`).join("")}</nav>
     <div class="me"><span class="small muted">${esc(sessao.nome)}${sessao.admin ? " · administrador" : ""}</span><button class="btn sm" data-act="sair">Sair</button><a href="#" class="small no-print" data-act="trocar-senha">Trocar minha senha</a></div></aside>
     <main>${conteudo}</main></div>`;
+  posicionarFluxoAno();
   const buscaEst = $("#busca-est");
   if (buscaEst) buscaEst.addEventListener("input", (e) => { feBusca = e.target.value; const pos = e.target.selectionStart; render(); const b = $("#busca-est"); b.focus(); b.setSelectionRange(pos, pos); });
   const busca = $("#busca");
